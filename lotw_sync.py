@@ -16,7 +16,7 @@ def fetch(**extra):
         text = r.read().decode("utf-8", "replace")
     # jangan cetak URL: berisi password
     if not re.search("<eoh>", text, re.I) or "<APP_LoTW_EOF>" not in text.upper().replace("LOTW", "LoTW"):
-        sys.exit("LoTW gagal / unduhan tidak lengkap. Cek login.")
+        sys.exit(f"LoTW gagal. Panjang balasan {len(text)}. Awal balasan:\n{text[:400]}")
     head = re.split("<eoh>", text, flags=re.I)[0]
     for name in ("LASTQSORX", "LASTQSL"):
         m = re.search(rf"<APP_LoTW_{name}:\d+>([\d\- :]+)", head, re.I)
