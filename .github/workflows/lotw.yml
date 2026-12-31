@@ -2,7 +2,7 @@ name: sync-lotw
 on:
   schedule: [{cron: "17 18 1,15 * *"}]   # tgl 2 dan 16, 01.17 WIB
   workflow_dispatch:
-permissions: {contents: write}
+permissions: {contents: write, pages: write}
 jobs:
   sync:
     runs-on: ubuntu-latest
