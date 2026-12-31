@@ -53,8 +53,10 @@ select,input,button{border-radius:8px}
 <section><h2>Grid locator</h2><svg id="map" viewBox="0 0 360 180" style="width:100%;min-width:720px;display:block;border-radius:10px"></svg><small id="gi"></small></section>
 <section><h2>Daftar DXCC per band (worked)</h2><div id="list"></div></section>
 <section><h2>Matriks DXCC × band</h2><small>Angka = jumlah QSO, ✓ = minimal satu terkonfirmasi LoTW, kosong = belum pernah.</small><table id="matrix"></table></section>
-<section><h2>Cari callsign / log terbaru</h2><input id="q" placeholder="Callsign">
-<span id="tools" hidden><button id="ej">Unduh eme.json</button> <button id="ea">Unduh ADIF untuk LoTW</button> <small>Klik callsign untuk memasang atau melepas tag EME.</small></span><table id="log"></table></section>
+<section><h2>Seluruh log</h2><input id="q" placeholder="Callsign">
+<span id="tools" hidden><button id="ej">Unduh eme.json</button> <button id="ea">Unduh ADIF untuk LoTW</button> <small>Klik callsign untuk memasang atau melepas tag EME.</small></span><table id="log"></table>
+<p><button id="pf">« Awal</button> <button id="pp">‹ Sebelumnya</button> <span id="pi"></span> <button id="pn">Berikutnya ›</button> <button id="pl">Akhir »</button>
+ <label>Baris: <select id="size"><option>20</option><option>50</option><option>100</option><option>500</option></select></label></p></section>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -124,6 +126,19 @@ function decorate(id){const t=$(id);if(!t.rows.length)return;
   else if(head[i]==="Callsign")c.className="call";
   else if(id==="matrix"&&i&&head[i]!=="Jumlah band"){const n=parseInt(v);c.style.background=`rgba(77,232,255,${Math.min(.6,.1+Math.log10(n+1)*.2)})`;c.style.textAlign="center"}
  }))}
+let cur=[],page=1;
+function renderLog(){
+ const q=$("q").value.trim().toUpperCase(),list=cur.filter(r=>(r.call||"").includes(q)).reverse();
+ const size=+$("size").value,pages=Math.max(1,Math.ceil(list.length/size));
+ page=Math.min(Math.max(1,page),pages);
+ const rows=list.slice((page-1)*size,page*size);
+ table("log",["Tanggal","UTC","Callsign","Band","Mode","Jenis","Negara","QSL"],rows.map(r=>[date(r),(r.time_on||"").slice(0,4),r.call,r.band,r.mode,jenis(r),negara(r)?.name,r.qsl_rcvd==="Y"?"✓":""]));
+ if(EDIT)rows.forEach((r,i)=>{const b=document.createElement("button");b.textContent=r.call;b.onclick=()=>toggle(r);$("log").rows[i+1].cells[2].replaceChildren(b)});
+ decorate("log");
+ $("pi").textContent=`Halaman ${page} / ${pages} · ${list.length} QSO`;
+ $("pf").disabled=$("pp").disabled=page===1;$("pn").disabled=$("pl").disabled=page===pages;
+ $("pl").dataset.last=pages;
+}
 function render(){
  const d=all.filter(r=>(!$("fb").value||r.band===$("fb").value)&&(!$("fm").value||r.mode===$("fm").value)&&(!$("fp").value||jenis(r)===$("fp").value));
  const ok=d.filter(r=>r.qsl_rcvd==="Y");
@@ -147,11 +162,8 @@ function render(){
   ...names.map(n=>[n,...bands.map(b=>{const c=ent[n][b];return c?c.n+(c.ok?" ✓":""):""}),Object.keys(ent[n]).length])]);
  $("list").innerHTML=bands.filter(b=>per[b]).map(b=>{const l=[...per[b].values()].sort((x,y)=>x.p.localeCompare(y.p));
   return `<h2>${esc(b)}: ${l.length} DXCC</h2><div class="dx">`+l.map((e,i)=>`<div><span>${i+1}</span><b>${esc(e.p)}</b><span>${esc(e.name)}</span><small>${esc(FIRSTS[b.toUpperCase()+"|"+e.p]||FIRSTS[b+"|"+e.p]||"")} ${esc(e.r.call)}, ${date(e.r)}</small></div>`).join("")+"</div>"}).join("")||"<small>Belum ada data DXCC.</small>";
- const q=$("q").value.toUpperCase();
- table("log",["Tanggal","UTC","Callsign","Band","Mode","Jenis","Negara","QSL"],d.filter(r=>(r.call||"").includes(q)).slice(-50).reverse().map(r=>[date(r),(r.time_on||"").slice(0,4),r.call,r.band,r.mode,jenis(r),negara(r)?.name,r.qsl_rcvd==="Y"?"✓":""]));
- if(EDIT)d.filter(r=>(r.call||"").includes(q)).slice(-50).reverse().forEach((r,i)=>{
-  const b=document.createElement("button");b.textContent=r.call;b.onclick=()=>toggle(r);$("log").rows[i+1].cells[2].replaceChildren(b)});
- ["first","matrix","log"].forEach(decorate);
+ cur=d;renderLog();
+ ["first","matrix"].forEach(decorate);
 }
 const meter=b=>parseFloat(b)*(/CM$/i.test(b)?.01:/MM$/i.test(b)?.001:1);
 function load(rows,src){
@@ -186,6 +198,9 @@ $("file").onchange=async e=>{const m=new Map;
  if(m.size)load([...m.values()],[...e.target.files].map(f=>f.name).join(" + "))};
 $("cty").onchange=async e=>{const f=e.target.files[0];if(f)cty(await f.text())};
 fetch("cty.dat").then(r=>r.ok?r.text():"").then(t=>t&&cty(t)).catch(()=>{});
-["fb","fm","fp","q"].forEach(id=>$(id).oninput=render);
+["fb","fm","fp"].forEach(id=>$(id).oninput=()=>{page=1;render()});
+$("q").oninput=$("size").oninput=()=>{page=1;renderLog()};
+const go=n=>{page=n;renderLog()};
+$("pf").onclick=()=>go(1);$("pp").onclick=()=>go(page-1);$("pn").onclick=()=>go(page+1);$("pl").onclick=()=>go(+$("pl").dataset.last);
 fetch("data.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{$("up").hidden=true;load(d,"LoTW")}).catch(()=>$("info").textContent="data.json belum ada. Pilih file .adi untuk pratinjau.");
 </script></body></html>
