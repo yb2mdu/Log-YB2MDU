@@ -43,6 +43,7 @@ select,input,button{border-radius:8px}
 <p><select id="fb"></select> <select id="fm"></select> <select id="fp"></select>
 <label id="up"><br><small>Atau pilih file .adi dari LoTW:</small> <input type="file" id="file" accept=".adi,.adif" multiple><br><small>dan cty.dat:</small> <input type="file" id="cty"></label></p>
 <section id="stat"></section>
+<section><h2>Rekap per band</h2><table id="rekap"></table><small>Callsign unik: satu callsign dihitung sekali per band. Mengikuti filter di atas.</small></section>
 <section><h2>QSO pertama</h2><table id="first"></table></section>
 <div class="grid">
 <section><h2>Per band</h2><div id="band"></div></section>
@@ -54,7 +55,7 @@ select,input,button{border-radius:8px}
 <section><h2>Daftar DXCC per band (worked)</h2><div id="list"></div></section>
 <section><h2>Matriks DXCC × band</h2><small>Angka = jumlah QSO, ✓ = minimal satu terkonfirmasi LoTW, kosong = belum pernah.</small><table id="matrix"></table></section>
 <section><h2>Seluruh log</h2><input id="q" placeholder="Callsign">
-<span id="tools" hidden><button id="ej">Unduh eme.json</button> <button id="ea">Unduh ADIF untuk LoTW</button> <small>Klik callsign untuk memasang atau melepas tag EME.</small></span><table id="log"></table>
+<span id="tools" hidden><button id="ej">Unduh eme.json</button> <button id="ea">Unduh ADIF EME</button> <button id="em">Unduh ADIF koreksi mode</button> <small>Klik callsign untuk memasang atau melepas tag EME.</small></span><table id="log"></table>
 <p><button id="pf">« Awal</button> <button id="pp">‹ Sebelumnya</button> <span id="pi"></span> <button id="pn">Berikutnya ›</button> <button id="pl">Akhir »</button>
  <label>Baris: <select id="size"><option>20</option><option>50</option><option>100</option><option>500</option></select></label></p></section>
 </main>
@@ -135,6 +136,9 @@ function renderLog(){
  table("log",["Tanggal","UTC","Callsign","Band","Mode","Jenis","Negara","QSL"],rows.map(r=>[date(r),(r.time_on||"").slice(0,4),r.call,r.band,r.mode,jenis(r),negara(r)?.name,r.qsl_rcvd==="Y"?"✓":""]));
  if(EDIT)rows.forEach((r,i)=>{const b=document.createElement("button");b.textContent=r.call;b.onclick=()=>toggle(r);$("log").rows[i+1].cells[2].replaceChildren(b)});
  decorate("log");
+ if(EDIT)rows.forEach((r,i)=>{const m=document.createElement("select");
+  [...new Set([r.mode,r.mode0,"SSB","FM","AM","CW","FT8","FT4","MFSK","JT65","JT9","RTTY","PSK31"])].forEach(v=>m.add(new Option(v,v)));
+  m.value=r.mode;m.onchange=()=>setMode(r,m.value);$("log").rows[i+1].cells[4].replaceChildren(m)});
  $("pi").textContent=`Halaman ${page} / ${pages} · ${list.length} QSO`;
  $("pf").disabled=$("pp").disabled=page===1;$("pn").disabled=$("pl").disabled=page===pages;
  $("pl").dataset.last=pages;
@@ -162,6 +166,9 @@ function render(){
   ...names.map(n=>[n,...bands.map(b=>{const c=ent[n][b];return c?c.n+(c.ok?" ✓":""):""}),Object.keys(ent[n]).length])]);
  $("list").innerHTML=bands.filter(b=>per[b]).map(b=>{const l=[...per[b].values()].sort((x,y)=>x.p.localeCompare(y.p));
   return `<h2>${esc(b)}: ${l.length} DXCC</h2><div class="dx">`+l.map((e,i)=>`<div><span>${i+1}</span><b>${esc(e.p)}</b><span>${esc(e.name)}</span><small>${esc(FIRSTS[b.toUpperCase()+"|"+e.p]||FIRSTS[b+"|"+e.p]||"")} ${esc(e.r.call)}, ${date(e.r)}</small></div>`).join("")+"</div>"}).join("")||"<small>Belum ada data DXCC.</small>";
+ const rk=rows=>[rows.length,uniq(rows.map(r=>r.call)),uniq(rows.map(r=>negara(r)?.name)),uniq(rows.filter(r=>r.qsl_rcvd==="Y").map(r=>negara(r)?.name))];
+ table("rekap",["Band","QSO","Callsign unik","DXCC worked","DXCC terkonfirmasi"],[...[...new Set(d.map(r=>r.band))].filter(Boolean).sort((a,b)=>meter(b)-meter(a)).map(b=>[b,...rk(d.filter(r=>r.band===b))]),["Semua band",...rk(d)]]);
+ decorate("rekap");
  cur=d;renderLog();
  ["first","matrix"].forEach(decorate);
 }
@@ -170,6 +177,7 @@ function load(rows,src){
  rows.forEach(r=>r.band=(r.band||"").toUpperCase());
  all=rows.sort((a,b)=>when(a).localeCompare(when(b)));
  [["fb","Semua band",r=>r.band],["fm","Semua mode",r=>r.mode],["fp","Semua jenis",jenis]].forEach(([id,t,fn])=>{$(id).innerHTML=`<option value="">${t}</option>`+[...new Set(all.map(fn))].filter(Boolean).map(v=>`<option>${esc(v)}</option>`).join("")});
+ all.forEach(r=>{r.mode0??=r.mode;const k="m|"+key(r);r.mode=mine[k]||pub[k]||r.mode0});
  peta();
  $("info").textContent=`Log dari ${src}. Data terakhir: ${all.length?date(all[all.length-1]):"-"}`;
  render();
@@ -180,8 +188,9 @@ function adif(t){
   if(n==="eor"){out.push(r);r={}}else if(len){r[n]=body.substr(re.lastIndex,len).trim();re.lastIndex+=len}}
  return out;
 }
-function toggle(r){
- mine[key(r)]=jenis(r)!=="EME";
+function toggle(r){mine[key(r)]=jenis(r)!=="EME";simpan()}
+function setMode(r,v){mine["m|"+key(r)]=v;simpan()}
+function simpan(){
  try{localStorage.setItem("eme",JSON.stringify(mine))}catch(e){alert("Tidak bisa menyimpan di browser. Unduh eme.json sekarang.")}
  const keep=["fb","fm","fp"].map(id=>$(id).value);
  load(all,"log (tag diubah)");
@@ -189,8 +198,9 @@ function toggle(r){
 }
 function save(name,text){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text]));a.download=name;a.click()}
 $("tools").hidden=!EDIT;
+$("em").onclick=()=>save("mode_fix.adi","Koreksi mode\n<EOH>\n"+all.filter(r=>r.mode!==r.mode0).map(r=>["call","qso_date","time_on","band","freq","mode","prop_mode","sat_name"].filter(k=>r[k]).map(k=>`<${k.toUpperCase()}:${r[k].length}>${r[k]}`).join(" ")+" <EOR>").join("\n"));
 $("ej").onclick=()=>save("eme.json",JSON.stringify({...pub,...mine}));
-$("ea").onclick=()=>save("eme_fix.adi","Tag EME\n<EOH>\n"+all.filter(r=>jenis(r)==="EME"&&r.prop_mode!=="EME").map(r=>["call","qso_date","time_on","band","freq","mode","submode"].filter(k=>r[k]).map(k=>`<${k.toUpperCase()}:${r[k].length}>${r[k]}`).join(" ")+" <PROP_MODE:3>EME <EOR>").join("\n"));
+$("ea").onclick=()=>save("eme_fix.adi","Tag EME\n<EOH>\n"+all.filter(r=>jenis(r)==="EME"&&r.prop_mode!=="EME").map(r=>({...r,mode:r.mode0})).map(r=>["call","qso_date","time_on","band","freq","mode","submode"].filter(k=>r[k]).map(k=>`<${k.toUpperCase()}:${r[k].length}>${r[k]}`).join(" ")+" <PROP_MODE:3>EME <EOR>").join("\n"));
 fetch("eme.json",{cache:"no-store"}).then(r=>r.ok?r.json():{}).then(t=>{pub=t;if(all.length)load(all,"LoTW")}).catch(()=>{});
 $("file").onchange=async e=>{const m=new Map;
  for(const f of e.target.files)for(const r of adif(await f.text())){const k=[r.call,r.qso_date,(r.time_on||"").slice(0,4),r.band].join("|").toUpperCase(),o=m.get(k)||{};
